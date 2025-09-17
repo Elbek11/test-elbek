@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Buyurtma</title>
+  <!-- Telegram WebApp SDK -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root { --radius: 14px; }
+    body {
+      margin: 0; font-family: system-ui, Arial, sans-serif;
+      background: var(--tg-theme-secondary-bg-color, #f5f7fb);
+      color: var(--tg-theme-text-color, #111);
+    }
+    .wrap {
+      max-width: 520px; margin: 14px auto; padding: 14px;
+    }
+    .card {
+      background: var(--tg-theme-bg-color, #fff);
+      border-radius: var(--radius);
+      box-shadow: 0 4px 18px rgba(0,0,0,.06);
+      padding: 18px;
+    }
+    h1 { font-size: 20px; margin: 0 0 14px; }
+    .row { display: grid; gap: 10px; margin-bottom: 12px; }
+    label { font-size: 13px; opacity: .8; }
+    input, select, textarea {
+      padding: 12px; border: 1px solid rgba(0,0,0,.12);
+      border-radius: 10px; font-size: 15px;
+      background: var(--tg-theme-secondary-bg-color, #f5f7fb);
+      color: inherit; outline: none;
+    }
+    textarea { min-height: 76px; resize: vertical; }
+    .grid-2 { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
+    .total {
+      display: flex; justify-content: space-between; align-items: center;
+      font-weight: 600; padding-top: 6px;
+    }
+    .hint { font-size: 12px; opacity: .7; }
+    .badge {
+      display:inline-block;padding:4px 8px;border-radius:999px;
+      background: var(--tg-theme-button-color,#2ea6ff);
+      color: var(--tg-theme-button-text-color,#fff); font-size:12px;
+    }
+    .danger { color: #d93025; font-size: 13px; display:none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>🛒 Buyurtma <span class="badge">WebApp</span></h1>
+
+      <div class="row">
+        <label for="name">Ism familiya</label>
+        <input id="name" type="text" placeholder="Ali Valiyev" required />
+      </div>
+
+      <div class="grid-2">
+        <div class="row">
+          <label for="phone">Telefon</label>
+          <input id="phone" type="tel" placeholder="+998 90 123 45 67" required />
+        </div>
+        <div class="row">
+          <label for="payment">To‘lov turi</label>
+          <select id="payment">
+            <option value="naqd">Naqd</option>
+            <option value="karta">Karta (terminal)</option>
+            <option value="online">Online (Telegram Payments)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <label for="address">Manzil</label>
+        <textarea id="address" placeholder="Tuman, ko‘cha, uy, pod’ezd ..."></textarea>
+        <div class="hint">Istasangiz “Lokatsiya”ni botga alohida yuborishingiz mumkin.</div>
+      </div>
+
+      <div class="grid-2">
+        <div class="row">
+          <label for="item">Mahsulot</label>
+          <select id="item">
+            <option value="pizza">Pizza</option>
+            <option value="burger">Burger</option>
+            <option value="lavash">Lavash</option>
+            <option value="salad">Salat</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="qty">Soni</label>
+          <input id="qty" type="number" min="1" step="1" value="1" />
+        </div>
+      </div>
+
+      <div class="row">
+        <label for="note">Izoh (ixtiyoriy)</label>
+        <input id="note" type="text" placeholder="Qo‘shimcha istaklar…" />
+      </div>
+
+      <div class="total">
+        <div>Umumiy: <span id="sum">0</span> so‘m</div>
+        <div class="hint">Narxlar demo uchun</div>
+      </div>
+
+      <div id="err" class="danger">Iltimos, kerakli maydonlarni to‘ldiring.</div>
+    </div>
+  </div>
+
+  <script>
+    // 1) SDK bilan ishlash
+    const tg = window.Telegram.WebApp;
+    tg.expand(); // ekranni to‘liq ochadi
+    tg.MainButton.setText("✅ Buyurtmani jo‘natish");
+    tg.MainButton.onClick(sendOrder);
+    tg.enableClosingConfirmation(); // tasodifiy yopilishga ogohlantirish
+
+    // Mavzu ranglarini moslashtirish (ixtiyoriy)
+    try {
+      tg.setHeaderColor("secondary_bg_color");
+      tg.setBackgroundColor(tg.themeParams.secondary_bg_color || "#f5f7fb");
+    } catch(e){}
+
+    // 2) Demo narxlar
+    const prices = { pizza: 65000, burger: 42000, lavash: 38000, salad: 30000 };
+
+    // 3) Elementlar
+    const el = id => document.getElementById(id);
+    const name = el("name"), phone = el("phone"), address = el("address");
+    const item = el("item"), qty = el("qty"), note = el("note");
+    const sum = el("sum"), err = el("err");
+
+    function calc() {
+      const q = Math.max(1, parseInt(qty.value || "1", 10));
+      const price = prices[item.value] || 0;
+      sum.textContent = (q * price).toLocaleString("uz-UZ");
+      tg.MainButton.show();
+    }
+    item.addEventListener("change", calc);
+    qty.addEventListener("input", calc);
+    calc();
+
+    function validPhone(v){
+      // juda oddiy tekshiruv (xohlasangiz aniqroq regex qo‘ying)
+      return /[0-9]{7,}/.test(v.replace(/\D/g,''));
+    }
+
+    function sendOrder() {
+      err.style.display = "none";
+      if (!name.value.trim() || !validPhone(phone.value)) {
+        err.style.display = "block";
+        tg.HapticFeedback.notificationOccurred("error");
+        return;
+      }
+      const order = {
+        from_webapp: true,
+        user: tg.initDataUnsafe?.user || null,
+        name: name.value.trim(),
+        phone: phone.value.trim(),
+        address: address.value.trim(),
+        item: item.value,
+        qty: Math.max(1, parseInt(qty.value || "1", 10)),
+        note: note.value.trim(),
+        total: (Math.max(1, parseInt(qty.value || "1", 10)) * (prices[item.value]||0)),
+        payment: el("payment").value,
+        // vaqt & muhit
+        ts: Date.now(),
+        theme: tg.themeParams || {}
+      };
+
+      // 4) Ma’lumotni botga yuborish
+      // Botga "web_app_data" sifatida qaytadi (update.message.web_app_data.data)
+      tg.sendData(JSON.stringify(order));
+
+      // 5) Yopish (ixtiyoriy)
+      setTimeout(() => tg.close(), 300);
+    }
+
+    // ixtiyoriy — tizim vibratsiyasi
+    ["change","input"].forEach(ev=>{
+      [item,qty].forEach(x=>x.addEventListener(ev, ()=>tg.HapticFeedback.selectionChanged()));
+    });
+  </script>
+</body>
+</html>
